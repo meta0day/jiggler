@@ -1,0 +1,384 @@
+"""
+Professional Mouse Jiggler Application
+Prevents computer from going idle by simulating mouse movements
+Cross-platform support for Windows and Mac
+"""
+
+import tkinter as tk
+from tkinter import ttk, messagebox
+import pyautogui
+import threading
+import time
+import random
+import math
+import json
+import os
+from pathlib import Path
+from datetime import datetime
+
+# Disable pyautogui fail-safe for smooth operation
+pyautogui.FAILSAFE = False
+
+
+class MouseJiggler:
+    """Core mouse jiggler functionality"""
+
+    PATTERNS = {
+        'small_jiggle': 'Small Jiggle (±1px)',
+        'medium_jiggle': 'Medium Jiggle (±5px)',
+        'large_jiggle': 'Large Jiggle (±20px)',
+        'circular': 'Circular Motion',
+        'figure_eight': 'Figure-8 Pattern',
+        'random_walk': 'Random Walk',
+        'horizontal': 'Horizontal Line',
+        'vertical': 'Vertical Line',
+        'square': 'Square Pattern',
+        'invisible': 'Invisible (return to start)'
+    }
+
+    def __init__(self):
+        self.running = False
+        self.thread = None
+        self.pattern = 'small_jiggle'
+        self.interval = 30  # seconds
+        self.movement_range = 10  # pixels
+        self.start_position = None
+        self.move_count = 0
+
+        # Screen resolution detection
+        self.screen_width, self.screen_height = pyautogui.size()
+        self.max_movement_range = min(self.screen_width, self.screen_height) // 2
+
+    def start(self):
+        """Start the jiggler"""
+        if not self.running:
+            self.running = True
+            self.move_count = 0
+            self.start_position = pyautogui.position()
+            self.thread = threading.Thread(target=self._jiggle_loop, daemon=True)
+            self.thread.start()
+            return True
+        return False
+
+    def stop(self):
+        """Stop the jiggler"""
+        if self.running:
+            self.running = False
+            if self.thread:
+                self.thread.join(timeout=2)
+            return True
+        return False
+
+    def _jiggle_loop(self):
+        """Main loop for jiggling"""
+        while self.running:
+            try:
+                self._execute_pattern()
+                self.move_count += 1
+                time.sleep(self.interval)
+            except Exception as e:
+                print(f"Error in jiggle loop: {e}")
+
+    def _execute_pattern(self):
+        """Execute the selected movement pattern"""
+        current_pos = pyautogui.position()
+
+        if self.pattern == 'small_jiggle':
+            pyautogui.moveRel(1, 0, duration=0.1)
+            pyautogui.moveRel(-1, 0, duration=0.1)
+
+        elif self.pattern == 'medium_jiggle':
+            pyautogui.moveRel(5, 5, duration=0.2)
+            pyautogui.moveRel(-5, -5, duration=0.2)
+
+        elif self.pattern == 'large_jiggle':
+            dx = random.randint(-self.movement_range, self.movement_range)
+            dy = random.randint(-self.movement_range, self.movement_range)
+            pyautogui.moveRel(dx, dy, duration=0.3)
+            pyautogui.moveRel(-dx, -dy, duration=0.3)
+
+        elif self.pattern == 'circular':
+            radius = self.movement_range
+            steps = 12
+            for i in range(steps + 1):
+                angle = (2 * math.pi * i) / steps
+                x = int(radius * math.cos(angle))
+                y = int(radius * math.sin(angle))
+                if i == 0:
+                    pyautogui.moveRel(x, y, duration=0.05)
+                else:
+                    prev_angle = (2 * math.pi * (i - 1)) / steps
+                    prev_x = int(radius * math.cos(prev_angle))
+                    prev_y = int(radius * math.sin(prev_angle))
+                    pyautogui.moveRel(x - prev_x, y - prev_y, duration=0.05)
+
+        elif self.pattern == 'figure_eight':
+            radius = self.movement_range
+            steps = 24
+            for i in range(steps + 1):
+                t = (2 * math.pi * i) / steps
+                x = int(radius * math.sin(t))
+                y = int(radius * math.sin(t) * math.cos(t))
+                if i == 0:
+                    pyautogui.moveRel(x, y, duration=0.05)
+                else:
+                    prev_t = (2 * math.pi * (i - 1)) / steps
+                    prev_x = int(radius * math.sin(prev_t))
+                    prev_y = int(radius * math.sin(prev_t) * math.cos(prev_t))
+                    pyautogui.moveRel(x - prev_x, y - prev_y, duration=0.05)
+
+        elif self.pattern == 'random_walk':
+            for _ in range(5):
+                dx = random.randint(-self.movement_range // 2, self.movement_range // 2)
+                dy = random.randint(-self.movement_range // 2, self.movement_range // 2)
+                pyautogui.moveRel(dx, dy, duration=0.1)
+
+        elif self.pattern == 'horizontal':
+            pyautogui.moveRel(self.movement_range, 0, duration=0.2)
+            pyautogui.moveRel(-self.movement_range, 0, duration=0.2)
+
+        elif self.pattern == 'vertical':
+            pyautogui.moveRel(0, self.movement_range, duration=0.2)
+            pyautogui.moveRel(0, -self.movement_range, duration=0.2)
+
+        elif self.pattern == 'square':
+            side = self.movement_range
+            pyautogui.moveRel(side, 0, duration=0.1)
+            pyautogui.moveRel(0, side, duration=0.1)
+            pyautogui.moveRel(-side, 0, duration=0.1)
+            pyautogui.moveRel(0, -side, duration=0.1)
+
+        elif self.pattern == 'invisible':
+            # Move slightly and return immediately
+            pyautogui.moveRel(1, 1, duration=0.05)
+            pyautogui.moveRel(-1, -1, duration=0.05)
+
+
+class JigglerGUI:
+    """GUI for the Mouse Jiggler application"""
+
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Professional Mouse Jiggler")
+        self.root.geometry("600x700")
+        self.root.minsize(550, 650)  # Set minimum size but allow resizing
+
+        self.jiggler = MouseJiggler()
+        self.config_file = Path.home() / '.mouse_jiggler_config.json'
+
+        # Load saved configuration
+        self.load_config()
+
+        # Setup GUI
+        self.setup_gui()
+
+        # Start update loop
+        self.update_status()
+
+        # Handle window closing
+        self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
+
+    def setup_gui(self):
+        """Setup the GUI components"""
+        # Style configuration
+        style = ttk.Style()
+        style.theme_use('clam')
+
+        # Main container
+        main_frame = ttk.Frame(self.root, padding="20")
+        main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+
+        # Title
+        title_label = ttk.Label(main_frame, text="Mouse Jiggler",
+                               font=('Arial', 24, 'bold'))
+        title_label.grid(row=0, column=0, columnspan=2, pady=(0, 10))
+
+        # Screen info
+        screen_info = ttk.Label(main_frame,
+                               text=f"Screen: {self.jiggler.screen_width}x{self.jiggler.screen_height}",
+                               font=('Arial', 10))
+        screen_info.grid(row=1, column=0, columnspan=2, pady=(0, 20))
+
+        # Status frame
+        status_frame = ttk.LabelFrame(main_frame, text="Status", padding="10")
+        status_frame.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(0, 20))
+
+        self.status_label = ttk.Label(status_frame, text="Inactive",
+                                     font=('Arial', 14, 'bold'),
+                                     foreground='red')
+        self.status_label.grid(row=0, column=0, pady=5)
+
+        self.move_count_label = ttk.Label(status_frame, text="Movements: 0")
+        self.move_count_label.grid(row=1, column=0, pady=5)
+
+        self.next_move_label = ttk.Label(status_frame, text="Next move: --")
+        self.next_move_label.grid(row=2, column=0, pady=5)
+
+        # Control buttons
+        button_frame = ttk.Frame(main_frame)
+        button_frame.grid(row=3, column=0, columnspan=2, pady=(0, 20))
+
+        self.start_button = ttk.Button(button_frame, text="Start Jiggling",
+                                       command=self.start_jiggling, width=15)
+        self.start_button.grid(row=0, column=0, padx=5)
+
+        self.stop_button = ttk.Button(button_frame, text="Stop",
+                                     command=self.stop_jiggling, width=15,
+                                     state='disabled')
+        self.stop_button.grid(row=0, column=1, padx=5)
+
+        # Settings frame
+        settings_frame = ttk.LabelFrame(main_frame, text="Settings", padding="10")
+        settings_frame.grid(row=4, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(0, 20))
+
+        # Movement pattern
+        ttk.Label(settings_frame, text="Movement Pattern:").grid(row=0, column=0, sticky=tk.W, pady=5)
+        self.pattern_var = tk.StringVar(value=self.jiggler.pattern)
+        pattern_combo = ttk.Combobox(settings_frame, textvariable=self.pattern_var,
+                                    values=list(MouseJiggler.PATTERNS.keys()),
+                                    state='readonly', width=25)
+        pattern_combo.grid(row=0, column=1, sticky=(tk.W, tk.E), pady=5, padx=(10, 0))
+        pattern_combo.bind('<<ComboboxSelected>>', self.on_pattern_change)
+
+        # Pattern description
+        self.pattern_desc_label = ttk.Label(settings_frame,
+                                           text=MouseJiggler.PATTERNS[self.jiggler.pattern],
+                                           font=('Arial', 9, 'italic'))
+        self.pattern_desc_label.grid(row=1, column=1, sticky=tk.W, pady=(0, 10), padx=(10, 0))
+
+        # Interval
+        ttk.Label(settings_frame, text="Interval (seconds):").grid(row=2, column=0, sticky=tk.W, pady=5)
+        self.interval_var = tk.IntVar(value=self.jiggler.interval)
+        interval_spinbox = ttk.Spinbox(settings_frame, from_=5, to=300,
+                                      textvariable=self.interval_var, width=25)
+        interval_spinbox.grid(row=2, column=1, sticky=(tk.W, tk.E), pady=5, padx=(10, 0))
+        interval_spinbox.bind('<FocusOut>', self.on_interval_change)
+        interval_spinbox.bind('<Return>', self.on_interval_change)
+
+        # Movement range
+        ttk.Label(settings_frame, text="Movement Range (pixels):").grid(row=3, column=0, sticky=tk.W, pady=5)
+        self.range_var = tk.IntVar(value=self.jiggler.movement_range)
+        range_spinbox = ttk.Spinbox(settings_frame, from_=5, to=self.jiggler.max_movement_range,
+                                   textvariable=self.range_var, width=25)
+        range_spinbox.grid(row=3, column=1, sticky=(tk.W, tk.E), pady=5, padx=(10, 0))
+        range_spinbox.bind('<FocusOut>', self.on_range_change)
+        range_spinbox.bind('<Return>', self.on_range_change)
+
+        range_info = ttk.Label(settings_frame,
+                              text=f"Max range: {self.jiggler.max_movement_range}px (based on screen size)",
+                              font=('Arial', 8, 'italic'))
+        range_info.grid(row=4, column=1, sticky=tk.W, pady=(0, 5), padx=(10, 0))
+
+        # Info frame
+        info_frame = ttk.LabelFrame(main_frame, text="Information", padding="10")
+        info_frame.grid(row=5, column=0, columnspan=2, sticky=(tk.W, tk.E))
+
+        info_text = (
+            "This application prevents your computer from going idle\n"
+            "by simulating mouse movements at regular intervals.\n\n"
+            "• Choose a movement pattern that suits your needs\n"
+            "• Adjust the interval between movements\n"
+            "• Customize the movement range\n"
+            "• Settings are automatically saved"
+        )
+        info_label = ttk.Label(info_frame, text=info_text, justify=tk.LEFT)
+        info_label.grid(row=0, column=0)
+
+        # Configure grid weights
+        self.root.columnconfigure(0, weight=1)
+        self.root.rowconfigure(0, weight=1)
+        main_frame.columnconfigure(1, weight=1)
+
+    def start_jiggling(self):
+        """Start the jiggler"""
+        if self.jiggler.start():
+            self.start_button.config(state='disabled')
+            self.stop_button.config(state='normal')
+            self.status_label.config(text="Active", foreground='green')
+            self.save_config()
+
+    def stop_jiggling(self):
+        """Stop the jiggler"""
+        if self.jiggler.stop():
+            self.start_button.config(state='normal')
+            self.stop_button.config(state='disabled')
+            self.status_label.config(text="Inactive", foreground='red')
+            self.next_move_label.config(text="Next move: --")
+
+    def on_pattern_change(self, event=None):
+        """Handle pattern change"""
+        self.jiggler.pattern = self.pattern_var.get()
+        self.pattern_desc_label.config(text=MouseJiggler.PATTERNS[self.jiggler.pattern])
+        self.save_config()
+
+    def on_interval_change(self, event=None):
+        """Handle interval change"""
+        try:
+            interval = self.interval_var.get()
+            if 5 <= interval <= 300:
+                self.jiggler.interval = interval
+                self.save_config()
+        except:
+            pass
+
+    def on_range_change(self, event=None):
+        """Handle range change"""
+        try:
+            range_val = self.range_var.get()
+            if 5 <= range_val <= self.jiggler.max_movement_range:
+                self.jiggler.movement_range = range_val
+                self.save_config()
+        except:
+            pass
+
+    def update_status(self):
+        """Update status labels"""
+        if self.jiggler.running:
+            self.move_count_label.config(text=f"Movements: {self.jiggler.move_count}")
+
+        self.root.after(1000, self.update_status)
+
+    def save_config(self):
+        """Save configuration to file"""
+        config = {
+            'pattern': self.jiggler.pattern,
+            'interval': self.jiggler.interval,
+            'movement_range': self.jiggler.movement_range
+        }
+        try:
+            with open(self.config_file, 'w') as f:
+                json.dump(config, f)
+        except Exception as e:
+            print(f"Error saving config: {e}")
+
+    def load_config(self):
+        """Load configuration from file"""
+        try:
+            if self.config_file.exists():
+                with open(self.config_file, 'r') as f:
+                    config = json.load(f)
+                    self.jiggler.pattern = config.get('pattern', 'small_jiggle')
+                    self.jiggler.interval = config.get('interval', 30)
+                    self.jiggler.movement_range = config.get('movement_range', 10)
+        except Exception as e:
+            print(f"Error loading config: {e}")
+
+    def on_closing(self):
+        """Handle window closing"""
+        if self.jiggler.running:
+            if messagebox.askokcancel("Quit", "Jiggler is still running. Stop and quit?"):
+                self.jiggler.stop()
+                self.root.destroy()
+        else:
+            self.root.destroy()
+
+
+def main():
+    """Main entry point"""
+    root = tk.Tk()
+    app = JigglerGUI(root)
+    root.mainloop()
+
+
+if __name__ == '__main__':
+    main()
